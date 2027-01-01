@@ -25,10 +25,16 @@ VALID_MODES = {"dense", "hybrid", "hybrid_rerank"}
 
 embedder = SentenceTransformer(EMBEDDING_MODEL)
 chroma_client = chromadb.PersistentClient(path=CHROMA_PATH)
-collection = chroma_client.get_or_create_collection(
-    name=COLLECTION_NAME,
-    metadata=COLLECTION_METADATA,
-)
+
+
+def get_collection():
+    return chroma_client.get_or_create_collection(
+        name=COLLECTION_NAME,
+        metadata=COLLECTION_METADATA,
+    )
+
+
+collection = get_collection()
 
 _reranker: CrossEncoder | None = None
 _bm25_cache: dict | None = None
@@ -50,12 +56,14 @@ def _invalidate_bm25_cache() -> None:
     _bm25_cache = None
 
 
-def _get_bm25_index() -> dict:
+def _get_bm25_index(col=None) -> dict:
     global _bm25_cache
-    if _bm25_cache is not None:
+    col = col or get_collection()
+    cache_key = (str(col.id), col.count())
+    if _bm25_cache is not None and _bm25_cache["key"] == cache_key:
         return _bm25_cache
 
-    stored = collection.get(include=["documents", "metadatas"])
+    stored = col.get(include=["documents", "metadatas"])
     ids = stored.get("ids") or []
     documents = stored.get("documents") or []
     metadatas = stored.get("metadatas") or []
@@ -76,7 +84,7 @@ def _get_bm25_index() -> dict:
         tokenized_corpus.append(_tokenize(text))
 
     bm25 = BM25Okapi(tokenized_corpus) if tokenized_corpus else None
-    _bm25_cache = {"records": records, "bm25": bm25}
+    _bm25_cache = {"key": cache_key, "records": records, "bm25": bm25}
     return _bm25_cache
 
 
@@ -94,26 +102,21 @@ def embed_texts(texts: list[str], is_query: bool = False) -> tuple[list[list[flo
 
 
 def reset_collection() -> None:
-    existing = chroma_client.get_or_create_collection(
-        name=COLLECTION_NAME,
-        metadata=COLLECTION_METADATA,
-    )
+    existing = get_collection()
     if existing.count() > 0:
         chroma_client.delete_collection(name=COLLECTION_NAME)
-    globals()["collection"] = chroma_client.get_or_create_collection(
-        name=COLLECTION_NAME,
-        metadata=COLLECTION_METADATA,
-    )
+    globals()["collection"] = get_collection()
     _invalidate_bm25_cache()
 
 
 def upsert_chunks(chunks: list[dict], batch_size: int = 64) -> int:
+    col = get_collection()
     total_tokens = 0
     for batch in batched(chunks, batch_size):
         texts = [chunk["text"] for chunk in batch]
         embeddings, token_count = embed_texts(texts, is_query=False)
         total_tokens += token_count
-        collection.upsert(
+        col.upsert(
             ids=[chunk["id"] for chunk in batch],
             documents=texts,
             embeddings=embeddings,
@@ -136,7 +139,8 @@ def _dense_search(
     clause_type: str,
     limit: int,
 ) -> tuple[list[dict], int]:
-    index = _get_bm25_index()
+    col = get_collection()
+    index = _get_bm25_index(col)
     scoped_count = sum(
         1
         for rec in index["records"]
@@ -146,7 +150,7 @@ def _dense_search(
         return [], 0
 
     vectors, token_count = embed_texts([query], is_query=True)
-    result = collection.query(
+    result = col.query(
         query_embeddings=[vectors[0]],
         n_results=min(limit, scoped_count),
         where={"clause_type": clause_type} if clause_type != "other" else None,

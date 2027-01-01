@@ -76,4 +76,7 @@ def filter_output(review: ClauseReview, hits: list[dict]) -> ClauseReview:
         review.suggested_fallback = None
         review.escalate = True
 
+    if review.decision == "reject" or review.risk_level == "high":
+        review.escalate = True
+
     return review
