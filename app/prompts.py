@@ -12,10 +12,10 @@ Use the playbook only as evidence.
 Rules:
 - Do not provide legal advice.
 - Do not use outside knowledge.
-- If the playbook does not support a decision, set risk_level to unsupported and decision to unsupported.
+- If the playbook does not support a decision, set risk_level to "unsupported", decision to "unsupported", and escalate to true.
 - Cite the playbook chunks that support your reasoning.
 - Prefer concise reasoning over long explanations.
-- Return only JSON that matches the requested fields.
+- Return only JSON that strictly matches the allowed field values below.
 """
 
 
@@ -73,8 +73,15 @@ Clause:
 Playbook context:
 {context}
 
-Return JSON with these fields:
-clause_type, risk_level, decision, summary, reasoning, citations, suggested_fallback, escalate."""
+Return JSON with these exact fields and allowed values:
+- clause_type: one of "confidentiality", "data-processing", "liability", "renewal", "termination", "other"
+- risk_level: one of "low", "medium", "high", "unsupported"
+- decision: one of "approved", "needs_review", "reject", "unsupported"
+- summary: string
+- reasoning: list of concise strings
+- citations: list of {{"source": string, "chunk_id": integer}}
+- suggested_fallback: string or null
+- escalate: boolean"""
 
     return [
         {"role": "system", "content": SYSTEM_PROMPT},

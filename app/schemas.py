@@ -14,6 +14,7 @@ ClauseType = Literal[
 
 RiskLevel = Literal["low", "medium", "high", "unsupported"]
 Decision = Literal["approved", "needs_review", "reject", "unsupported"]
+RetrievalMode = Literal["dense", "hybrid", "hybrid_rerank"]
 
 
 class ReviewRequest(BaseModel):
@@ -21,6 +22,7 @@ class ReviewRequest(BaseModel):
     clause_type: ClauseType
     vendor_name: str | None = Field(default=None, max_length=120)
     user_id: str = Field(min_length=3, max_length=120)
+    retrieval_mode: RetrievalMode | None = None
 
 
 class Citation(BaseModel):
@@ -41,6 +43,7 @@ class ClauseReview(BaseModel):
 
 class ReviewResponse(ClauseReview):
     request_id: str
+    retrieval_mode: RetrievalMode
     latency_ms: int
     prompt_tokens: int
     completion_tokens: int
